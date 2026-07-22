@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  pgvector:
+    image: pgvector/pgvector:pg16
+    container_name: pgvector-db
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: rag_db
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+    volumes:
+      - pgdata_lab:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d rag_db"]
+      interval: 4s
+      timeout: 4s
+      retries: 5
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama-server
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data_lab:/root/.ollama
+    restart: unless-stopped
+    entrypoint: [ "/bin/sh", "-c" ]
+    command:
+      - |
+        ollama serve &
+        echo ">>> Waiting for Ollama server to boot..."
+        # FIXED: Using a loop with 'ollama list' instead of sleeping blindly
+        while ! ollama list > /dev/null 2>&1; do
+          sleep 1
+        done
+        echo ">>> Acquiring engine dependencies from library repository..."
+        ollama pull mistral
+        ollama pull nomic-embed-text
+        wait
+    healthcheck:
+      # FIXED: Replaced 'curl' with native 'ollama list' command
+      test: [ "CMD", "ollama", "list" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+
+  app:
+    build: .
+    container_name: spring-rag-app
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    depends_on:
+      pgvector:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+
+volumes:
+  pgdata_lab:
+  ollama_data_lab:
